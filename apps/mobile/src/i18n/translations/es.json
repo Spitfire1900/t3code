@@ -14148,5 +14148,15 @@
   "88ce790ab2ad728f": "Se ejecuta antes de cada ejecución programada. El agente solo empieza si termina con 0.",
   "b751a2090c6d9411": "Se ejecuta antes de cada ejecución programada. El agente solo empieza si termina con 0.",
   "41c31c6ea26aba37": "Organizar",
-  "cdba86ce40c29852": "Transferir"
+  "cdba86ce40c29852": "Transferir",
+  "52326d7a70b668ee": ["¿Eliminar ", ["model"], "?"],
+  "17fa7b92208c0ff6": [
+    ["environment"],
+    " liberará ",
+    ["size"],
+    " y deberá volver a descargarlo para usarlo."
+  ],
+  "bb69bfede12c1c8b": "Eliminar",
+  "61dcc4eb4e4ea337": "No se pudo eliminar el modelo",
+  "3a77f85dc1edd82f": ["Eliminar ", ["model"]]
 }
