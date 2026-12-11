@@ -14147,5 +14147,15 @@
   "8b02d3cdb4d6ac64": "Inicia T3 Code allí y vuelve a conectar para vincular sin un código de emparejamiento.",
   "c582e63ceef6b938": "Script de control (opcional)",
   "88ce790ab2ad728f": "Se ejecuta antes de cada ejecución programada. El agente solo empieza si termina con 0.",
-  "b751a2090c6d9411": "Se ejecuta antes de cada ejecución programada. El agente solo empieza si termina con 0."
+  "b751a2090c6d9411": "Se ejecuta antes de cada ejecución programada. El agente solo empieza si termina con 0.",
+  "0668127573310264": "En espera",
+  "f060f97f8a45de7d": [
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " hilo en espera"], "other": [["count"], " hilos en espera"] }
+    ]
+  ],
+  "4d08aaf8bd897ff4": "Contrae los hilos en espera.",
+  "d5b7c7300bde3c23": "Expande los hilos en espera."
 }

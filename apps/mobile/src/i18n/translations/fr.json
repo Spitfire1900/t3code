@@ -14184,5 +14184,18 @@
   "8b02d3cdb4d6ac64": "Lancez T3 Code dessus, puis reconnectez-vous pour associer sans code d’appairage.",
   "c582e63ceef6b938": "Script de contrôle (facultatif)",
   "88ce790ab2ad728f": "S'exécute avant chaque exécution planifiée. L'agent ne démarre que si le script se termine avec 0.",
-  "b751a2090c6d9411": "S'exécute avant chaque exécution planifiée. L'agent ne démarre que si le script se termine avec 0."
+  "b751a2090c6d9411": "S'exécute avant chaque exécution planifiée. L'agent ne démarre que si le script se termine avec 0.",
+  "0668127573310264": "En attente",
+  "f060f97f8a45de7d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " conversation en attente"],
+        "other": [["count"], " conversations en attente"]
+      }
+    ]
+  ],
+  "4d08aaf8bd897ff4": "Réduit les conversations en attente.",
+  "d5b7c7300bde3c23": "Développe les conversations en attente."
 }
