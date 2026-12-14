@@ -50,6 +50,7 @@ vi.mock("../../state/atom-registry", () => ({
 }));
 vi.mock("../../state/entities", () => ({
   useProjects: mocks.projects,
+  useNewTaskProjects: mocks.projects,
   useThreadShells: () => [],
   useEnvironmentServerConfig: () => mocks.serverConfig() ?? null,
   useServerConfigs: () => new Map(),

@@ -1,3 +1,4 @@
+import { ProjectId, type EnvironmentId } from "@t3tools/contracts";
 import {
   isExplicitRelativePath,
   isUncPath,
@@ -7,7 +8,17 @@ import {
   normalizeProjectPathForDispatch,
 } from "@t3tools/shared/path";
 
+import type { EnvironmentProject } from "./models.ts";
+
 export { normalizeProjectPathForComparison };
+
+export const SCRATCH_PROJECT_TITLE = "No project";
+
+/**
+ * Names an environment's No project home before any client has opened it, so a task can start
+ * there offline. The server creates the home and picks its id only when such a task sends.
+ */
+export const UNOPENED_SCRATCH_PROJECT_ID = ProjectId.make("t3:unopened-no-project");
 
 export const isWindowsPlatform = (platform: string): boolean => {
   return /^win(dows)?/i.test(platform);
@@ -173,6 +184,92 @@ export function isScratchProject(
     project.isScratch === true ||
     (scratchWorkspaceRoot != null &&
       findProjectByPath([project], scratchWorkspaceRoot) !== undefined)
+  );
+}
+
+/** The environment's No project home as the client last saw it, so a task can start offline. */
+export function findScratchProject<
+  P extends {
+    readonly environmentId: string;
+    readonly workspaceRoot: string;
+    readonly isScratch?: true;
+    readonly archivedAt?: string | null | undefined;
+  },
+>(
+  projects: ReadonlyArray<P>,
+  environmentId: string,
+  scratchWorkspaceRoot: string | null | undefined,
+): P | undefined {
+  return projects.find(
+    (project) =>
+      project.environmentId === environmentId &&
+      project.archivedAt == null &&
+      isScratchProject(project, scratchWorkspaceRoot),
+  );
+}
+
+/** Stands in for an environment's No project home until a client opens it. */
+export function unopenedScratchProject(
+  environmentId: EnvironmentId,
+  scratchWorkspaceRoot: string,
+): EnvironmentProject {
+  return {
+    environmentId,
+    id: UNOPENED_SCRATCH_PROJECT_ID,
+    title: SCRATCH_PROJECT_TITLE,
+    workspaceRoot: scratchWorkspaceRoot,
+    defaultModelSelection: null,
+    projectIcon: { kind: "lucide", name: "message-square-dashed", color: "gray" },
+    scripts: [],
+    createdAt: "1970-01-01T00:00:00.000Z",
+    updatedAt: "1970-01-01T00:00:00.000Z",
+    isScratch: true,
+  };
+}
+
+/**
+ * The projects plus each environment's No project home under `UNOPENED_SCRATCH_PROJECT_ID`: a
+ * stand-in until the client sees the opened one. Drafts and queued tasks naming it resolve.
+ */
+export function withScratchStandIns(
+  projects: ReadonlyArray<EnvironmentProject>,
+  serverConfigs: ReadonlyMap<
+    EnvironmentId,
+    { readonly scratchWorkspaceRoot?: string | null | undefined } | null | undefined
+  >,
+  previous?: ReadonlyArray<EnvironmentProject>,
+): ReadonlyArray<EnvironmentProject> {
+  const previousStandIns = new Map(
+    (previous ?? [])
+      .filter((project) => project.id === UNOPENED_SCRATCH_PROJECT_ID)
+      .map((project) => [project.environmentId, project] as const),
+  );
+  const standIns: EnvironmentProject[] = [];
+  for (const [environmentId, config] of serverConfigs) {
+    const workspaceRoot = config?.scratchWorkspaceRoot;
+    if (workspaceRoot == null) continue;
+    const opened = findScratchProject(projects, environmentId, workspaceRoot);
+    const next = opened
+      ? { ...opened, id: UNOPENED_SCRATCH_PROJECT_ID }
+      : unopenedScratchProject(environmentId, workspaceRoot);
+    const kept = previousStandIns.get(environmentId);
+    standIns.push(kept && sameStandIn(kept, next) ? kept : next);
+  }
+  const result = standIns.length === 0 ? projects : [...projects, ...standIns];
+  return previous !== undefined &&
+    previous.length === result.length &&
+    previous.every((project, index) => project === result[index])
+    ? previous
+    : result;
+}
+
+// An opened home's edits bump its updatedAt; an unopened one changes only with its root.
+function sameStandIn(left: EnvironmentProject, right: EnvironmentProject): boolean {
+  return (
+    left.workspaceRoot === right.workspaceRoot &&
+    left.updatedAt === right.updatedAt &&
+    left.title === right.title &&
+    left.archivedAt === right.archivedAt
   );
 }
 

@@ -10,7 +10,11 @@ import { Atom } from "effect/reactivity";
 
 import type { EnvironmentProject } from "./models.ts";
 import { scopeProject } from "./models.ts";
-import { isScratchProject } from "./projects.ts";
+import {
+  isScratchProject,
+  UNOPENED_SCRATCH_PROJECT_ID,
+  unopenedScratchProject,
+} from "./projects.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 import { arrayElementsEqual, parseProjectKey, projectKey, projectRefsEqual } from "./entities.ts";
 
@@ -58,8 +62,32 @@ export function createEnvironmentProjectAtoms(input: {
     }).pipe(Atom.withLabel(`environment-project-refs:${environmentId}`));
   });
 
-  const projectAtomFamily = Atom.family((key: string) => {
+  const projectAtomFamily = Atom.family((key: string): Atom.Atom<EnvironmentProject | null> => {
     const ref = parseProjectKey(key);
+    if (ref.projectId === UNOPENED_SCRATCH_PROJECT_ID) {
+      // Drafts and queued tasks name a No project home not opened yet by this id; once a client
+      // opens it, they read as the opened one.
+      let previousStandIn: EnvironmentProject | null = null;
+      return Atom.make((get) => {
+        const scratchWorkspaceRoot = input.serverConfigValueAtom
+          ? get(input.serverConfigValueAtom(ref.environmentId))?.scratchWorkspaceRoot
+          : null;
+        if (scratchWorkspaceRoot == null) return null;
+        const opened = get(environmentProjectsAtom(ref.environmentId)).find(
+          (project) =>
+            project.archivedAt == null && isScratchProject(project, scratchWorkspaceRoot),
+        );
+        return opened
+          ? get(
+              projectAtomFamily(
+                projectKey({ environmentId: ref.environmentId, projectId: opened.id }),
+              ),
+            )
+          : previousStandIn?.workspaceRoot === scratchWorkspaceRoot
+            ? previousStandIn
+            : (previousStandIn = unopenedScratchProject(ref.environmentId, scratchWorkspaceRoot));
+      }).pipe(Atom.withLabel(`environment-project:${key}`));
+    }
     let previousSource: OrchestrationProjectShell | null = null;
     let previousIsScratch = false;
     let previousValue: EnvironmentProject | null = null;

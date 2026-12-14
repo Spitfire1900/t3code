@@ -33,7 +33,7 @@ import { Button } from "../../components/ui/Button";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
-import { useProjects, useServerConfigs } from "../../state/entities";
+import { useNewTaskProjects, useProjects, useServerConfigs } from "../../state/entities";
 import { projectEnvironment } from "../../state/projects";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { retargetSavedNewTaskDraft } from "../../state/use-composer-drafts";
@@ -173,6 +173,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
   const gt = useGT();
   const m = useMessages();
   const projects = useProjects();
+  const newTaskProjects = useNewTaskProjects();
   const [searchText, setSearchText] = useState("");
   const { projectScopes, selectedEnvironmentId, setProject } = useNewTaskFlow();
   const { state: catalogState } = useWorkspaceState();
@@ -241,10 +242,11 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
       ? resolveNewTaskScratchOption({
           environments: connectedEnvironments,
           serverConfigs,
+          projects: newTaskProjects,
           selectedEnvironmentId,
         })
       : null;
-  const canStartScratch = scratchOption?.ready === true;
+  const canStartScratch = scratchOption !== null;
   const pendingScratchRef = useRef<AbortController | null>(null);
   const cancelPendingScratch = useCallback(() => {
     pendingScratchRef.current?.abort();
@@ -314,6 +316,10 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
 
   async function startScratch(): Promise<void> {
     if (!canStartScratch || !scratchOption || pendingScratchRef.current) return;
+    if (scratchOption.offlineProject) {
+      await selectProject(scratchOption.offlineProject);
+      return;
+    }
     const environmentId = scratchOption.environmentId;
     const request = new AbortController();
     pendingScratchRef.current = request;
@@ -494,22 +500,22 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                     </View>
                   ) : null}
                 </>
-              ) : !catalogState.hasReadyEnvironment ? (
-                <View className="mt-1">
-                  <Button
-                    label={gt`Add environment`}
-                    tone="primary"
-                    onPress={() => navigation.navigate("ConnectionsNew")}
-                  />
-                </View>
               ) : (
                 <>
                   <View className="mt-1">
-                    <Button
-                      label={gt`Add new project`}
-                      tone="primary"
-                      onPress={() => navigation.dispatch(StackActions.push("AddProject"))}
-                    />
+                    {catalogState.hasReadyEnvironment ? (
+                      <Button
+                        label={gt`Add new project`}
+                        tone="primary"
+                        onPress={() => navigation.dispatch(StackActions.push("AddProject"))}
+                      />
+                    ) : (
+                      <Button
+                        label={gt`Add environment`}
+                        tone="primary"
+                        onPress={() => navigation.navigate("ConnectionsNew")}
+                      />
+                    )}
                   </View>
                   {canStartScratch ? (
                     <View>

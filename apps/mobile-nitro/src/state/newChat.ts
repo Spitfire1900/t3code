@@ -24,7 +24,12 @@ import { armLiveActivityForLocalWork } from "../features/notifications/pushRegis
 import { m as mNow } from "../i18n/messages.ts";
 import { randomUUID } from "../platform/native.ts";
 import type { DraftAttachment } from "./composerAttachments.ts";
-import { isScratchProject } from "@t3tools/client-runtime/state/projects";
+import {
+  findScratchProject,
+  isScratchProject,
+  UNOPENED_SCRATCH_PROJECT_ID,
+  unopenedScratchProject,
+} from "@t3tools/client-runtime/state/projects";
 import { readPreferences, savePreferences } from "./preferences.ts";
 import { appAtomRegistry } from "./registry.ts";
 import { serverEnvironment } from "./server.ts";
@@ -207,11 +212,19 @@ export async function startNewChat(input: {
     return { failure: mNow(msg("Choose a project first.")) };
   }
   const environmentId = draft.environmentId;
-  const project = appAtomRegistry.get(
-    environmentProjects.projectAtom({ environmentId, projectId: draft.projectId }),
-  );
-  if (project === null) return { failure: mNow(msg("This project is not loaded yet.")) };
   const config = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
+  const scratchWorkspaceRoot = config?.scratchWorkspaceRoot;
+  const project =
+    draft.projectId === UNOPENED_SCRATCH_PROJECT_ID && scratchWorkspaceRoot != null
+      ? (findScratchProject(
+          appAtomRegistry.get(environmentProjects.projectsAtom),
+          environmentId,
+          scratchWorkspaceRoot,
+        ) ?? unopenedScratchProject(environmentId, scratchWorkspaceRoot))
+      : appAtomRegistry.get(
+          environmentProjects.projectAtom({ environmentId, projectId: draft.projectId }),
+        );
+  if (project === null) return { failure: mNow(msg("This project is not loaded yet.")) };
   const settings = appAtomRegistry.get(
     composerSettingsAtom({ environmentId, threadId: draft.threadId }),
   );

@@ -1,6 +1,10 @@
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import {
+  UNOPENED_SCRATCH_PROJECT_ID,
+  withScratchStandIns,
+} from "@t3tools/client-runtime/state/projects";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { type HomeProjectScope } from "../home/homeThreadList";
 import {
@@ -233,8 +237,34 @@ describe("resolveNewTaskScratchOption", () => {
           [environmentId, { scratchWorkspaceRoot: "/scratch" }],
           [otherId, { scratchWorkspaceRoot: "/other-scratch" }],
         ]),
+        projects: [],
         selectedEnvironmentId: environmentId,
       }),
-    ).toEqual({ environmentId, ready: true });
+    ).toEqual({ environmentId, offlineProject: null });
+  });
+
+  it("takes the No project home offline, standing in for one never opened", () => {
+    const scratch = makeProject("scratch", "environment", { workspaceRoot: "/scratch" });
+    const serverConfigs = new Map([[environmentId, { scratchWorkspaceRoot: "/scratch" }]]);
+    const input = {
+      environments: [{ environmentId, connectionState: "offline" as const }],
+      serverConfigs,
+      selectedEnvironmentId: environmentId,
+    };
+    expect(
+      resolveNewTaskScratchOption({
+        ...input,
+        projects: withScratchStandIns([makeProject("app"), scratch], serverConfigs),
+      }),
+    ).toEqual({ environmentId, offlineProject: scratch });
+    expect(
+      resolveNewTaskScratchOption({ ...input, projects: withScratchStandIns([], serverConfigs) })
+        ?.offlineProject,
+    ).toMatchObject({
+      environmentId,
+      id: UNOPENED_SCRATCH_PROJECT_ID,
+      workspaceRoot: "/scratch",
+      isScratch: true,
+    });
   });
 });

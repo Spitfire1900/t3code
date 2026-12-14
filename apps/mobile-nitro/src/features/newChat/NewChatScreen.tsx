@@ -139,6 +139,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     projects,
     scratchOffered,
     scratchReady,
+    offlineScratchProject,
     isScratchDraft,
     fallbackProject,
     project,
@@ -193,6 +194,16 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
   };
   const selectScratch = async () => {
     if (environmentId === null || !scratchReady || openingScratchRef.current) return;
+    if (offlineScratchProject !== null) {
+      updateNewChat({
+        environmentId: offlineScratchProject.environmentId,
+        projectId: offlineScratchProject.id,
+        workspaceMode: "local",
+        baseBranch: null,
+        repositories: null,
+      });
+      return;
+    }
     openingScratchRef.current = true;
     setOpeningScratch(true);
     const result = await runAtomCommand(

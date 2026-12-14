@@ -1,6 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { buildHomeProjectScopes } from "@t3tools/client-runtime/state/home-project-scopes";
-import { isScratchProject } from "@t3tools/client-runtime/state/projects";
+import {
+  findScratchProject,
+  isScratchProject,
+  withScratchStandIns,
+} from "@t3tools/client-runtime/state/projects";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
   resolveWorktreeRepositorySelection,
@@ -114,9 +118,11 @@ export function useNewChatContext(draft: NewChatDraft) {
     null;
   const environmentId = target?.environmentId ?? null;
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
-  const environmentAllProjects = allProjects.filter(
-    (project) => project.environmentId === environmentId,
-  );
+  const listedProjects = allProjects.filter((project) => project.environmentId === environmentId);
+  const environmentAllProjects =
+    environmentId === null
+      ? listedProjects
+      : withScratchStandIns(listedProjects, new Map([[environmentId, config]]));
   const projects = environmentAllProjects.filter(
     (project) => !isScratchProject(project, config?.scratchWorkspaceRoot),
   );
@@ -151,7 +157,14 @@ export function useNewChatContext(draft: NewChatDraft) {
           ),
         )?.title ?? project.title);
   const scratchOffered = (config?.scratchWorkspaceRoot ?? null) !== null;
-  const scratchReady = scratchOffered && target?.connected === true;
+  // Offline, the No project home takes the task, which waits in the outbox like any other.
+  const offlineScratchProject =
+    scratchOffered && target?.connected !== true && environmentId !== null
+      ? (findScratchProject(environmentAllProjects, environmentId, config?.scratchWorkspaceRoot) ??
+        null)
+      : null;
+  const scratchReady =
+    scratchOffered && (target?.connected === true || offlineScratchProject !== null);
 
   const branchesResult = useAtomValue(
     environmentId !== null && project !== null && !isScratchDraft && project.workspaceRoot !== ""
@@ -192,6 +205,7 @@ export function useNewChatContext(draft: NewChatDraft) {
     projects,
     scratchOffered,
     scratchReady,
+    offlineScratchProject,
     isScratchDraft,
     fallbackProject,
     project,

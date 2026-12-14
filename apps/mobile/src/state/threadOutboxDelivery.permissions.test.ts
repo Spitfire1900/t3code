@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Cause from "effect/Cause";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { createElement } from "react";
+import { UNOPENED_SCRATCH_PROJECT_ID } from "@t3tools/client-runtime/state/projects";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { threadOutboxRetryDelayMs, type QueuedThreadMessage } from "./thread-outbox-model";
@@ -28,6 +29,7 @@ const state = vi.hoisted(() => ({
   interaction: vi.fn(),
   prepare: vi.fn(),
   checkout: vi.fn(),
+  openScratch: vi.fn(),
   removeStoredMessage: vi.fn(async () => {}),
   pendingTaskConfirm: vi.fn<(request: { onConfirm: () => void }) => void>(),
   // Delivery runs commands as Effects; tests steer them with the settled results the mocks return.
@@ -84,7 +86,12 @@ vi.mock("./session", async () => {
 });
 vi.mock("./projects", async () => {
   const { Atom } = await import("effect/reactivity");
-  return { environmentProjects: { projectsAtom: Atom.make([]) } };
+  return {
+    environmentProjects: { projectsAtom: Atom.make([]) },
+    projectEnvironment: {
+      openScratch: state.command(await import("effect/Effect"), state.openScratch),
+    },
+  };
 });
 vi.mock("./workspace", async () => {
   const { Atom } = await import("effect/reactivity");
@@ -278,6 +285,7 @@ beforeEach(() => {
     state.runtime,
     state.interaction,
     state.checkout,
+    state.openScratch,
   ]) {
     command.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   }
@@ -522,6 +530,20 @@ describe("queued task launches", () => {
     vi.advanceTimersByTime(threadOutboxRetryDelayMs(1));
     await settled.promise.finally(release);
   }
+
+  it("opens a No project home no client has opened only when its task sends", async () => {
+    setOperateGrant("secondary", true);
+    state.openScratch.mockResolvedValueOnce(AsyncResult.success({ id: ProjectId.make("scratch") }));
+    await state.manager.enqueue(
+      queuedTask({ projectId: UNOPENED_SCRATCH_PROJECT_ID, projectCwd: "/scratch" }),
+    );
+    await runDrain();
+
+    expect(state.openScratch).toHaveBeenCalledWith({ environmentId: "secondary", input: {} });
+    expect(state.start).toHaveBeenCalledOnce();
+    expect(state.start.mock.calls[0]?.[0].input.bootstrap.createThread.projectId).toBe("scratch");
+    expect(remaining()).toEqual([]);
+  });
 
   it("resends an unedited launch instead of handing its text back", async () => {
     await loseLaunchReply(queuedTask());

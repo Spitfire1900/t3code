@@ -1,5 +1,6 @@
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import { availableScratchWorkspaceRoot } from "@t3tools/client-runtime/operations/projects";
+import { findScratchProject } from "@t3tools/client-runtime/state/projects";
 import {
   isPickableProjectMember,
   isRepositoryRootProject,
@@ -79,31 +80,46 @@ export function filterProjectScopes(
   );
 }
 
-// Cached configuration reserves the row; connection readiness only gates activation.
+/**
+ * Cached configuration reserves the row. A connected environment opens its No project home on
+ * the server; a disconnected one takes it offline, so the task queues like any other.
+ */
 export function resolveNewTaskScratchOption(input: {
   readonly environments: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly connectionState: EnvironmentConnectionPhase;
   }>;
   readonly serverConfigs: ReadonlyMap<EnvironmentId, Pick<ServerConfig, "scratchWorkspaceRoot">>;
+  /** With stand-ins for No project homes not opened yet. */
+  readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly selectedEnvironmentId: EnvironmentId | null;
 }) {
   const offering = input.environments.filter(
     (environment) =>
       (input.serverConfigs.get(environment.environmentId)?.scratchWorkspaceRoot ?? null) !== null,
   );
-  const ready = offering.filter(
+  const connected = offering.filter(
     (environment) =>
       availableScratchWorkspaceRoot(
         environment.connectionState,
         input.serverConfigs.get(environment.environmentId),
       ) !== null,
   );
-  const candidates = ready.length > 0 ? ready : offering;
+  const candidates = connected.length > 0 ? connected : offering;
   const environment =
     candidates.find((candidate) => candidate.environmentId === input.selectedEnvironmentId) ??
     candidates[0];
-  return environment ? { environmentId: environment.environmentId, ready: ready.length > 0 } : null;
+  if (!environment) return null;
+  return {
+    environmentId: environment.environmentId,
+    offlineProject: connected.includes(environment)
+      ? null
+      : (findScratchProject(
+          input.projects,
+          environment.environmentId,
+          input.serverConfigs.get(environment.environmentId)?.scratchWorkspaceRoot,
+        ) ?? null),
+  };
 }
 
 /** A workspace root's folder name on any host OS. Empty placeholder roots and drive roots have none. */

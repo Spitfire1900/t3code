@@ -17,6 +17,7 @@ import {
   type ServerConfig,
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { withScratchStandIns } from "@t3tools/client-runtime/state/projects";
 import {
   guessThreadLinkRef,
   hasThreadLinks,
@@ -195,6 +196,21 @@ export function waitForProject(
 
 export function useProjects(): ReadonlyArray<EnvironmentProject> {
   return useAtomValue(environmentProjects.projectsAtom);
+}
+
+let previousNewTaskProjects: ReadonlyArray<EnvironmentProject> | undefined;
+const newTaskProjectsAtom = Atom.make((get) => {
+  previousNewTaskProjects = withScratchStandIns(
+    get(environmentProjects.projectsAtom),
+    get(environmentServerConfigsAtom),
+    previousNewTaskProjects,
+  );
+  return previousNewTaskProjects;
+}).pipe(Atom.withLabel("mobile:new-task-projects"));
+
+/** Projects a new task can name, with each No project home also under its unopened id. */
+export function useNewTaskProjects(): ReadonlyArray<EnvironmentProject> {
+  return useAtomValue(newTaskProjectsAtom);
 }
 
 export function useThreadShells(): ReadonlyArray<EnvironmentThreadShell> {

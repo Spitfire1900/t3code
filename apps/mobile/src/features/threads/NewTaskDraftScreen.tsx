@@ -65,7 +65,7 @@ import {
   updateComposerDraftSettings,
   scheduleUnusedComposerAttachmentCleanup,
 } from "../../state/use-composer-drafts";
-import { useEnvironmentServerConfig, useProjects } from "../../state/entities";
+import { useEnvironmentServerConfig, useNewTaskProjects, useProjects } from "../../state/entities";
 import { useProjectClone } from "../../state/projectClones";
 import { projectEnvironment } from "../../state/projects";
 import { sourceControlEnvironment } from "../../state/sourceControl";
@@ -171,7 +171,8 @@ export function NewTaskDraftScreen(props: {
   const gt = useGT();
   const m = useMessages();
   const [creationMetadata] = useState(makeTurnCommandMetadata);
-  const projects = useProjects();
+  const projects = useNewTaskProjects();
+  const loadedProjectCount = useProjects().length;
   const flow = useNewTaskFlow();
   const navigation = useNavigation();
   const isFocused = useIsFocused();
@@ -494,7 +495,8 @@ export function NewTaskDraftScreen(props: {
         return;
       }
 
-      if (projects.length > 0) {
+      // Stand-ins come from the cached config, which can load before the projects themselves.
+      if (loadedProjectCount > 0) {
         // oxlint-disable-next-line react/set-state-in-effect -- Route-driven project resolution starts the return-to-picker flow when no project matches.
         setIsReturningToProjectPicker(true);
       }
@@ -538,6 +540,7 @@ export function NewTaskDraftScreen(props: {
     isFocused,
     projectScopes,
     projects,
+    loadedProjectCount,
     flow.draftKey,
     props.initialProjectRef,
     props.incomingShareId,

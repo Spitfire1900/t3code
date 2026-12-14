@@ -14,6 +14,10 @@ import {
   reportAtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import { threadFamilyRead, type ThreadFamilyRead } from "@t3tools/client-runtime/state/threads";
+import {
+  findScratchProject,
+  UNOPENED_SCRATCH_PROJECT_ID,
+} from "@t3tools/client-runtime/state/projects";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-labels";
 import {
@@ -58,7 +62,7 @@ import {
   recordPendingThreadCreationOutcome,
 } from "./pending-thread-creation";
 import { orchestrationEnvironment } from "./orchestration";
-import { environmentProjects } from "./projects";
+import { environmentProjects, projectEnvironment } from "./projects";
 import { environmentServerConfigsAtom, serverEnvironment } from "./server";
 import { uploadComposerAttachmentShared } from "./composer-attachment-uploads";
 import { gitEnvironment } from "./git";
@@ -203,7 +207,11 @@ function findThread(
 function findCreationProject(
   projects: ReadonlyArray<EnvironmentProject>,
   message: QueuedThreadMessage,
+  scratchWorkspaceRoot: string | null | undefined,
 ): EnvironmentProject | undefined {
+  if (message.creation?.projectId === UNOPENED_SCRATCH_PROJECT_ID) {
+    return findScratchProject(projects, message.environmentId, scratchWorkspaceRoot);
+  }
   return projects.find(
     (candidate) =>
       candidate.environmentId === message.environmentId &&
@@ -1204,11 +1212,31 @@ export function createThreadOutboxDelivery(): {
         startFromOrigin: false,
       };
     }
+    let projectId = creation.projectId;
+    if (projectId === UNOPENED_SCRATCH_PROJECT_ID) {
+      // The server creates the No project home on first open and returns it from then on.
+      const scratch = yield* deliveryCommand(projectEnvironment.openScratch, {
+        environmentId: queuedMessage.environmentId,
+        input: {},
+      });
+      if (!isQueuedMessagePayloadCurrent(persistedMessage, deliveryRevision) || !hasAccess())
+        return;
+      if (isEditingQueuedMessage(queuedMessage.messageId)) {
+        yield* preserveUploadedAttachmentsForEditor(queuedMessage, persistedMessage);
+        return;
+      }
+      const failure = reportCommandFailure(queuedMessage, scratch, "start-turn");
+      if (failure?.action === "retry") return yield* retryDelivery;
+      if (failure?.action === "restore")
+        return yield* restoreQueuedMessage(persistedMessage, failure.message);
+      if (!AsyncResult.isSuccess(scratch)) return yield* retryDelivery;
+      projectId = scratch.value.id;
+    }
     launchedCreations.set(persistedMessage.messageId, { revision: deliveryRevision, workspace });
     const deliveryResult = yield* deliveryCommand(threadEnvironment.startTurn, {
       environmentId: queuedMessage.environmentId,
       input: buildProjectThreadStartTurnInput({
-        projectId: creation.projectId,
+        projectId,
         projectCwd,
         threadId: queuedMessage.threadId,
         commandId: queuedMessage.commandId,
@@ -1410,11 +1438,13 @@ export function createThreadOutboxDelivery(): {
         }),
       };
     }
+    const creationProject =
+      creation !== undefined
+        ? findCreationProject(projects, nextQueuedMessage, serverConfig?.scratchWorkspaceRoot)
+        : undefined;
     const creationProjectCwd =
       creation !== undefined
-        ? (findCreationProject(projects, nextQueuedMessage)?.workspaceRoot ??
-          creation.projectCwd ??
-          null)
+        ? (creationProject?.workspaceRoot ?? creation.projectCwd ?? null)
         : null;
     if (deliveryAction === "send" && creation !== undefined) {
       if (!isQueuedThreadCreationSendable(nextQueuedMessage)) {
@@ -1474,7 +1504,11 @@ export function createThreadOutboxDelivery(): {
       }
       if (creation !== undefined) {
         return yield* creationProjectCwd !== null
-          ? sendQueuedCreation(nextQueuedMessage, creation, creationProjectCwd)
+          ? sendQueuedCreation(
+              nextQueuedMessage,
+              creationProject ? { ...creation, projectId: creationProject.id } : creation,
+              creationProjectCwd,
+            )
           : removeQueuedMessage("[thread-outbox] dropped pending task for a missing project");
       }
       return yield* thread !== undefined

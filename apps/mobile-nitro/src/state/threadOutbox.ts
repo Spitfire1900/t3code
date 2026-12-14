@@ -3,6 +3,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { UNOPENED_SCRATCH_PROJECT_ID } from "@t3tools/client-runtime/state/projects";
 import {
   pendingThreadCreationShell,
   resolveThreadOutboxDeliveryAction,
@@ -33,6 +34,7 @@ import { m as mNow } from "../i18n/messages.ts";
 import { t3Platform } from "../platform/native.ts";
 import { discardAttachmentFiles, uploadAttachmentsForSend } from "./composerAttachments.ts";
 import { environmentShell } from "./environments.ts";
+import { projectEnvironment } from "./projects.ts";
 import { alert } from "../ui/uikit.ts";
 import { appAtomRegistry } from "./registry.ts";
 import { environmentSession, sessionHasScope } from "./server.ts";
@@ -337,6 +339,8 @@ async function deliver(chat: QueuedNewChat) {
     }
     const workspace = await pullRequestWorkspace(chat);
     if (workspace === null) return;
+    const projectId = await openedProjectId(chat);
+    if (projectId === null) return;
     const isWorktree = workspace.workspaceMode === "worktree";
     const result = await runAtomCommand(
       appAtomRegistry,
@@ -360,7 +364,7 @@ async function deliver(chat: QueuedNewChat) {
           interactionMode: chat.interactionMode,
           bootstrap: {
             createThread: {
-              projectId: chat.projectId,
+              projectId,
               title: chat.title,
               modelSelection: chat.modelSelection,
               runtimeMode: chat.runtimeMode,
@@ -396,6 +400,20 @@ async function deliver(chat: QueuedNewChat) {
   } finally {
     inFlight.delete(chat.messageId);
   }
+}
+
+/** A chat started in a No project home no client had opened opens it now; the server keeps one. */
+async function openedProjectId(chat: QueuedNewChat) {
+  if (chat.projectId !== UNOPENED_SCRATCH_PROJECT_ID) return chat.projectId;
+  const opened = await runAtomCommand(
+    appAtomRegistry,
+    projectEnvironment.openScratch,
+    { environmentId: chat.environmentId, input: {} },
+    { reportFailure: false },
+  );
+  if (opened._tag === "Success") return opened.value.id;
+  await retryOrFail(chat, opened.cause, mNow(msg("The thread could not be started.")));
+  return null;
 }
 
 function retryOrFail(chat: QueuedNewChat, cause: Cause.Cause<unknown>, fallback: string) {

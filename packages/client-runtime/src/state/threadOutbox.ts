@@ -71,6 +71,8 @@ export function shouldRetryThreadOutboxDelivery(error: unknown): boolean {
       case "RpcClientError":
       case "EnvironmentRpcUnavailableError":
       case "EnvironmentNotRegisteredError":
+      // The No project home opened but has not reached the client yet; the next try finds it.
+      case "ScratchProjectNotLoadedError":
         return true;
       // A shared upload's failure decides by what made the upload fail.
       case "AttachmentUploadError":
