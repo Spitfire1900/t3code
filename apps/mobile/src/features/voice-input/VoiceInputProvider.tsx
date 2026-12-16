@@ -237,6 +237,14 @@ export const voiceInputAtom = Atom.make((get) => {
   return { session, audioLevels };
 }).pipe(Atom.keepAlive, Atom.withLabel("mobile:voice-input"));
 
+export function useBusyVoiceOwnerKey(): string | null {
+  const { session } = useAtomValue(voiceInputAtom);
+  return useSyncExternalStore(session.subscribe, () => {
+    const snapshot = session.getSnapshot();
+    return voiceInputBlocksSubmission(snapshot.state) ? snapshot.ownerKey : null;
+  });
+}
+
 export function useGlobalVoiceInput() {
   const { session, audioLevels } = useAtomValue(voiceInputAtom);
   const isTranscriberAvailable = useAtomValue(voiceInputAvailableAtom);

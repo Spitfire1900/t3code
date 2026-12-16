@@ -140,7 +140,6 @@ import {
 import { useAppearanceTypography } from "../../ui/fonts.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
-import { ActivityIndicator } from "../../ui/ActivityIndicator.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { showAlert } from "../../ui/uikit.ts";
@@ -158,6 +157,7 @@ import {
   type ComposerMenuEdit,
   useComposerWorkspace,
 } from "./ComposerCommandMenu.tsx";
+import { ComposerNotice, ROUND_BUTTON_SIZE, RoundButton } from "./ComposerControls.tsx";
 import {
   sendCodexFeedback,
   startSideChat,
@@ -178,7 +178,7 @@ import { useThreadContentInsets } from "./embedWidth.ts";
 import { PendingUserInputCard, StopOverlay } from "./RequestCards.tsx";
 
 // apps/mobile's composer: a 44 pt row in a pill (48 pt on phone, 62 pt / r31 on iPad split).
-const BUTTON = 44;
+const BUTTON = ROUND_BUTTON_SIZE;
 // About six lines before the draft scrolls inside the composer.
 const MAX_INPUT_HEIGHT = 140;
 // apps/mobile's body role; the inset centres one line on the 44 pt buttons.
@@ -208,79 +208,6 @@ function sameTrigger(a: ComposerTrigger | null, b: ComposerTrigger | null): bool
       a.query === b.query &&
       a.rangeStart === b.rangeStart &&
       a.rangeEnd === b.rangeEnd)
-  );
-}
-
-function RoundButton(props: {
-  readonly icon: string;
-  readonly onPress: () => void;
-  readonly filled: boolean;
-  readonly large?: boolean;
-  readonly enabled?: boolean;
-  /** A spinner in place of the icon; presses do nothing. */
-  readonly busy?: boolean;
-  readonly tone?: "danger";
-  /** A native menu over the button, opened by a long press. */
-  readonly menu?: React.ReactNode;
-}) {
-  const theme = useTheme();
-  const busy = props.busy === true;
-  const enabled = (props.enabled ?? true) && !busy;
-  const danger = props.tone === "danger";
-  const sendSize = props.large ? 42 : 30;
-  const sendIconSize = props.large ? 19 : 15;
-  const iconSize = props.large ? 20 : 18;
-  return (
-    <Pressable
-      onPress={() => {
-        if (enabled) props.onPress();
-      }}
-      layout={{
-        width: props.filled && props.large ? 52 : BUTTON,
-        height: BUTTON,
-        justifyContent: "center",
-        alignItems: "center",
-      }}
-    >
-      {props.filled ? (
-        <View
-          layout={{
-            width: sendSize,
-            height: sendSize,
-            justifyContent: "center",
-            alignItems: "center",
-          }}
-          style={{
-            background:
-              !enabled && !busy
-                ? theme.composerSendDisabled
-                : danger
-                  ? theme.dangerBackground
-                  : theme.primary,
-            cornerRadius: sendSize / 2,
-          }}
-        >
-          {busy ? (
-            <ActivityIndicator layout={{ width: sendIconSize, height: sendIconSize }} />
-          ) : (
-            <Icon
-              name={props.icon}
-              size={sendIconSize}
-              color={!enabled ? theme.tertiary : danger ? theme.danger : theme.primaryForeground}
-            />
-          )}
-        </View>
-      ) : busy ? (
-        <ActivityIndicator layout={{ width: iconSize, height: iconSize }} />
-      ) : (
-        <Icon
-          name={props.icon}
-          size={iconSize}
-          color={enabled ? theme.foreground : theme.tertiary}
-        />
-      )}
-      {props.menu}
-    </Pressable>
   );
 }
 
@@ -413,49 +340,6 @@ function DictationLevelPill(props: { readonly levels: ReadonlyArray<number> }) {
           ))}
         </View>
       </ComposerSurface>
-    </View>
-  );
-}
-
-/** A line above the composer, as apps/mobile's floating notices; `onDismiss` adds its close button. */
-function ComposerNotice(props: {
-  readonly icon: string;
-  readonly text: string;
-  readonly detail?: string;
-  readonly tone?: "danger";
-  readonly onDismiss?: () => void;
-}) {
-  const theme = useTheme();
-  const color = props.tone === "danger" ? theme.danger : theme.muted;
-  return (
-    <View
-      layout={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 8,
-        paddingLeft: 16,
-        paddingRight: props.onDismiss ? 4 : 16,
-      }}
-    >
-      <Icon name={props.icon} size={12} color={color} />
-      <View layout={{ flex: 1, gap: 2, paddingTop: 4, paddingBottom: 4 }}>
-        <Text fontSize={12} color={color}>
-          {props.text}
-        </Text>
-        {props.detail ? (
-          <Text fontSize={11} color={theme.tertiary} numberOfLines={2}>
-            {props.detail}
-          </Text>
-        ) : null}
-      </View>
-      {props.onDismiss ? (
-        <Pressable
-          onPress={props.onDismiss}
-          layout={{ width: 32, height: 32, justifyContent: "center", alignItems: "center" }}
-        >
-          <Icon name="xmark" size={11} color={theme.secondary} />
-        </Pressable>
-      ) : null}
     </View>
   );
 }

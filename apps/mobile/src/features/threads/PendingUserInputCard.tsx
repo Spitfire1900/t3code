@@ -38,7 +38,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { useLiveThreadLinkLabels } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import { questionAttachmentDraftKey } from "../../state/question-attachments";
-import { useGlobalVoiceInput } from "../voice-input/VoiceInputProvider";
+import { useBusyVoiceOwnerKey } from "../voice-input/VoiceInputProvider";
 import {
   isPendingUserInputOptionSelected,
   type PendingUserInputDraftAnswer,
@@ -136,21 +136,18 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
   const gt = useGT();
   const { colorScheme } = useControlTheme();
   const count = props.pendingUserInput.questions.length;
-  const voice = useGlobalVoiceInput();
-  const voiceOwnerKey = voice.ownerKey;
+  const busyVoiceOwnerKey = useBusyVoiceOwnerKey();
+  const questions = props.pendingUserInput.questions.map((question) => ({
+    question,
+    key: questionAttachmentDraftKey(
+      props.environmentId,
+      props.threadId,
+      props.pendingUserInput.requestId,
+      question.id,
+    ),
+  }));
   const dictatingQuestion =
-    voice.isBusy &&
-    voiceOwnerKey !== null &&
-    props.pendingUserInput.questions.some(
-      (question) =>
-        question.allowCustomAnswer !== false &&
-        questionAttachmentDraftKey(
-          props.environmentId,
-          props.threadId,
-          props.pendingUserInput.requestId,
-          question.id,
-        ) === voiceOwnerKey,
-    );
+    busyVoiceOwnerKey !== null && questions.some(({ key }) => key === busyVoiceOwnerKey);
   const canRespond = props.pendingUserInput.responseCapability !== "not_resumable";
   const isResponding = props.respondingUserInputId === props.pendingUserInput.requestId;
   const responseDisabled = !canRespond || isResponding || dictatingQuestion;
@@ -272,7 +269,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
             </T>
           </Text>
         ) : null}
-        {props.pendingUserInput.questions.map((question) => {
+        {questions.map(({ question, key }) => {
           const draft = props.drafts[question.id];
           return (
             <View key={question.id} className="gap-2 pt-1">
@@ -379,6 +376,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
                   key={`${props.pendingUserInput.requestId}:${question.id}`}
                   requestId={props.pendingUserInput.requestId}
                   question={question}
+                  questionKey={key}
                   questions={props.pendingUserInput.questions}
                   disabled={responseDisabled}
                   value={draft?.customAnswer ?? ""}
@@ -413,7 +411,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
         <Button
           label={gt`Dismiss without answering`}
           tone="text"
-          disabled={isResponding}
+          disabled={isResponding || dictatingQuestion}
           onPress={() => void props.onDismiss()}
         />
       ) : null}

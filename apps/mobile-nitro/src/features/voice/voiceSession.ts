@@ -510,6 +510,13 @@ export function useLocalSpeechAvailable(): boolean {
   );
 }
 
+export function useBusyVoiceOwnerKey(): string | null {
+  return useSyncExternalStore(globalVoiceSession.subscribe, () => {
+    const snapshot = globalVoiceSession.getSnapshot();
+    return voiceInputBlocksSubmission(snapshot.state) ? snapshot.ownerKey : null;
+  });
+}
+
 export function useGlobalVoiceInput() {
   const enabled = useAtomValue(dictationEnabledAtom);
   const route = useAtomValue(voiceRouteAtom);

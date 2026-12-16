@@ -13,7 +13,7 @@ import { loadResizeImageAttachments } from "../../state/preferences";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS, type UserInputQuestion } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { View, type TextInputInstance } from "react-native";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { ComposerAttachmentButton } from "./ComposerAttachmentButton";
 import { ComposerAttachmentStrip } from "../../components/ComposerAttachmentStrip";
 import type { ComposerEditorSelection } from "../../components/ComposerEditor";
@@ -47,6 +47,7 @@ import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPrese
 export function QuestionAttachments(props: {
   requestId: string;
   question: UserInputQuestion;
+  questionKey: string;
   questions: ReadonlyArray<UserInputQuestion>;
   disabled: boolean;
   value: string;
@@ -61,16 +62,7 @@ export function QuestionAttachments(props: {
   const [previewVideo, setPreviewVideo] = useState<VideoPreviewSource | null>(null);
   const configs = useServerConfigs();
   const drafts = useAtomValue(composerDraftsAtom);
-  const allowCustomAnswer = props.question.allowCustomAnswer !== false;
-  const key =
-    selectedThread && allowCustomAnswer
-      ? questionAttachmentDraftKey(
-          selectedThread.environmentId,
-          selectedThread.id,
-          props.requestId,
-          props.question.id,
-        )
-      : null;
+  const key = props.questionKey;
   const focusedRef = useRef(false);
   const onInputFocusChange = props.onInputFocusChange;
   // The caller keys this component by request and question, so unmounting ends any open
@@ -91,10 +83,12 @@ export function QuestionAttachments(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases keyboard ownership on unmount, since an unmounted native input never emits blur
   useEffect(() => () => releaseFocus(), []);
   // A controlled value makes Fabric rebuild the native text on every keystroke, which discards
-  // iOS's pending autocorrection. The input owns its text; dictation and an option selection
-  // push their outside writes through the native ref instead.
+  // iOS's pending autocorrection. The input owns its text; dictation remounts it with the new
+  // text so a repeated transcript is not dropped as an unchanged native prop.
   const inputRef = useRef<TextInputInstance>(null);
-  const [initialText] = useState(props.value);
+  const [inputState, setInputState] = useState(() => ({ generation: 0, text: props.value }));
+  const pendingSelectionRef = useRef<ComposerEditorSelection | null>(null);
+  const pendingFocusRef = useRef(false);
   const nativeText = useRef(props.value);
   const selectionStart = props.value.length;
   const selectionRef = useRef<ComposerEditorSelection>({
@@ -105,13 +99,14 @@ export function QuestionAttachments(props: {
     const end = Math.min(Math.max(0, selection.end), text.length);
     const start = Math.min(Math.max(0, selection.start), end);
     selectionRef.current = { start, end };
-    inputRef.current?.setNativeProps({ text });
-    inputRef.current?.setSelection(start, end);
+    pendingSelectionRef.current = { start, end };
+    pendingFocusRef.current = focusedRef.current;
+    setInputState((current) => ({ generation: current.generation + 1, text }));
   };
   const voiceInput = useVoiceInputController({
     ownerKey: key,
     label: selectedThread?.title || gt`Untitled thread`,
-    readDraftMessage: () => (key === null ? null : nativeText.current),
+    readDraftMessage: () => nativeText.current,
     selection: { start: selectionStart, end: selectionStart },
     readSelection: () => selectionRef.current,
     disabled: props.disabled,
@@ -124,6 +119,22 @@ export function QuestionAttachments(props: {
       selectionRef.current = selection;
     },
   });
+  const editable = !props.disabled && !voiceInput.freezesEditor;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an outside transcript write remounts the uncontrolled input, so its caret and focus are restored once the new native input mounts
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    if (input === null) return;
+    const selection = pendingSelectionRef.current;
+    if (selection !== null && inputState.generation !== 0) {
+      pendingSelectionRef.current = null;
+      input.setSelection(selection.start, selection.end);
+    }
+    if (!pendingFocusRef.current || !editable) return;
+    pendingFocusRef.current = false;
+    input.focus();
+    const current = selectionRef.current;
+    input.setSelection(current.start, current.end);
+  }, [editable, inputState.generation]);
   const discardDictation = voiceInput.discard;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases this answer's shared recorder when the question unmounts
   useEffect(() => discardDictation, [discardDictation]);
@@ -183,7 +194,7 @@ export function QuestionAttachments(props: {
       )
       .finally(preparation.finish);
   });
-  if (!selectedThread || !allowCustomAnswer || key === null) return null;
+  if (!selectedThread) return null;
   const { environmentId, id: threadId } = selectedThread;
   const capabilities = configs.get(environmentId)?.environment.capabilities;
   const canAttach = capabilities !== undefined;
@@ -268,13 +279,14 @@ export function QuestionAttachments(props: {
             >
               <TextInputWrapper onPaste={paste}>
                 <TextInput
+                  key={inputState.generation}
                   ref={inputRef}
-                  defaultValue={initialText}
+                  defaultValue={inputState.text}
                   multiline={props.question.initialAnswer !== undefined}
                   submitBehavior={
                     props.question.initialAnswer !== undefined ? "newline" : undefined
                   }
-                  editable={!props.disabled && !voiceInput.freezesEditor}
+                  editable={editable}
                   onChangeText={(text) => {
                     nativeText.current = text;
                     props.onChangeText(text);

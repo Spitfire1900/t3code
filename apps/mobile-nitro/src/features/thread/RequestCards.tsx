@@ -18,7 +18,7 @@ import {
 } from "@t3tools/contracts";
 import { msg, plural, part as gtPart } from "gt-i18n";
 import { isLiquidGlassSupported } from "nitro-ui-glass";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   ScrollView,
   ScrollViewContent,
@@ -40,7 +40,6 @@ import {
   userInputDrafts,
   userInputDraftsAtom,
 } from "../../state/threadRequests.ts";
-import { ActivityIndicator } from "../../ui/ActivityIndicator.tsx";
 import { Button } from "../../ui/Button.tsx";
 import { GlassSurface } from "../../ui/GlassSurface.tsx";
 import { GroupedSection } from "../../ui/Grouped.tsx";
@@ -49,10 +48,12 @@ import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
+import { setFocusedTextSelection } from "../../ui/uikit.ts";
+import { ComposerNotice, RoundButton } from "./ComposerControls.tsx";
 import { useDictation } from "./dictation.ts";
 import { useScreenSize } from "./embedWidth.ts";
 import { MessageMarkdown } from "./MessageMarkdown.tsx";
-import { useGlobalVoiceInput } from "../voice/voiceSession.ts";
+import { globalVoiceSession, useBusyVoiceOwnerKey } from "../voice/voiceSession.ts";
 
 const NOOP_SELECT = () => {};
 
@@ -356,6 +357,23 @@ function QuestionCustomAnswerInput(props: {
     start: props.value.length,
     end: props.value.length,
   });
+  const applyInputText = (
+    text: string,
+    selection: { readonly start: number; readonly end: number },
+  ) => {
+    textRef.current = text;
+    const input = inputRef.current;
+    input?.setText(text);
+    if (input?.isFocused) {
+      setFocusedTextSelection(selection.start, selection.end);
+      selectionRef.current = selection;
+    } else {
+      selectionRef.current = input?.selectedTextRange ?? {
+        start: text.length,
+        end: text.length,
+      };
+    }
+  };
   const dictation = useDictation({
     disabled: props.disabled,
     ownerKey,
@@ -363,18 +381,22 @@ function QuestionCustomAnswerInput(props: {
     recordingHandler: null,
     readDraft: () => ({ ownerKey, text: textRef.current, selection: selectionRef.current }),
     commitDraft: (text, selection) => {
-      textRef.current = text;
-      selectionRef.current = selection;
-      inputRef.current?.setText(text);
+      applyInputText(text, selection);
       props.onChange(text);
     },
   });
   useEffect(() => {
     if (props.value === textRef.current) return;
-    textRef.current = props.value;
     const end = props.value.length;
-    selectionRef.current = { start: end, end };
-    inputRef.current?.setText(props.value);
+    textRef.current = props.value;
+    const input = inputRef.current;
+    input?.setText(props.value);
+    if (input?.isFocused) {
+      setFocusedTextSelection(end);
+      selectionRef.current = { start: end, end };
+    } else {
+      selectionRef.current = input?.selectedTextRange ?? { start: end, end };
+    }
   }, [props.value]);
   const phase = dictation.state.phase;
   const recording = phase === "recording";
@@ -424,51 +446,24 @@ function QuestionCustomAnswerInput(props: {
           />
         </View>
         {dictation.isAvailable || dictating ? (
-          <Pressable
-            disabled={dictationBusy}
-            onPress={() => {
-              if (dictationBusy) return;
-              if (recording) dictation.stop();
-              else dictation.start();
-            }}
-            layout={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
-          >
-            {dictationBusy ? (
-              <ActivityIndicator layout={{ width: 18, height: 18 }} />
-            ) : (
-              <Icon
-                name={recording ? "stop.fill" : "mic"}
-                size={18}
-                color={props.disabled ? theme.tertiary : theme.foreground}
-              />
-            )}
-          </Pressable>
+          <RoundButton
+            icon={recording ? "stop.fill" : "mic"}
+            onPress={recording ? dictation.stop : dictation.start}
+            filled={false}
+            enabled={recording || !props.disabled}
+            busy={dictationBusy}
+          />
         ) : null}
       </View>
       {dictation.state.error === null ? null : dictation.state.errorCode === "no-speech" ? (
-        <Text fontSize={12} color={theme.muted} layout={{ paddingLeft: 2, paddingRight: 2 }}>
-          {dictation.state.error}
-        </Text>
+        <ComposerNotice icon="mic" text={dictation.state.error} />
       ) : (
-        <View
-          layout={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            paddingLeft: 2,
-            paddingRight: 2,
-          }}
-        >
-          <Text fontSize={12} color={theme.danger} layout={{ flex: 1 }}>
-            {dictation.state.error}
-          </Text>
-          <Pressable
-            onPress={dictation.cancel}
-            layout={{ width: 32, height: 32, justifyContent: "center", alignItems: "center" }}
-          >
-            <Icon name="xmark" size={11} color={theme.secondary} />
-          </Pressable>
-        </View>
+        <ComposerNotice
+          icon="exclamationmark.circle"
+          text={dictation.state.error}
+          tone="danger"
+          onDismiss={dictation.cancel}
+        />
       )}
     </View>
   );
@@ -487,20 +482,27 @@ export function PendingUserInputCard(props: {
 }) {
   const theme = useTheme();
   const m = useMessages();
-  const voice = useGlobalVoiceInput();
+  const busyVoiceOwnerKey = useBusyVoiceOwnerKey();
   const { request } = props;
   const [collapsed, setCollapsed] = useState(false);
   const drafts = userInputDrafts(useAtomValue(userInputDraftsAtom), props.threadRef, request);
   const responding = useAtomValue(respondingRequestsAtom)[request.requestId] === true;
-  const voiceOwnerKey = voice.ownerKey;
   const dictatingQuestion =
-    voice.isBusy &&
-    voiceOwnerKey !== null &&
+    busyVoiceOwnerKey !== null &&
     request.questions.some(
       (question) =>
-        question.allowCustomAnswer !== false &&
-        questionAnswerOwnerKey(props.threadRef, request.requestId, question.id) === voiceOwnerKey,
+        questionAnswerOwnerKey(props.threadRef, request.requestId, question.id) ===
+        busyVoiceOwnerKey,
     );
+  // Collapsing keeps this card mounted, so cleanup runs only once the request goes away.
+  const cancelQuestionDictation = useEffectEvent(() => {
+    for (const question of request.questions) {
+      globalVoiceSession.cancel(
+        questionAnswerOwnerKey(props.threadRef, request.requestId, question.id),
+      );
+    }
+  });
+  useEffect(() => () => cancelQuestionDictation(), []);
   const answers = buildPendingUserInputAnswers(request.questions, drafts);
   const canRespond = request.responseCapability !== "not_resumable";
   const disabled = !canRespond || responding || dictatingQuestion;
@@ -704,7 +706,7 @@ export function PendingUserInputCard(props: {
           label={m(msg("Dismiss without answering"))}
           tone="text"
           fullWidth
-          disabled={responding}
+          disabled={responding || dictatingQuestion}
           onPress={() => void dismissUserInput(props.threadRef, request)}
         />
       ) : null}
